@@ -93,7 +93,7 @@ docker_run_deploy() {
         -e YSP_PORT="$PORT" \
         -e YSP_CACHE_MB="$CACHE_MB" \
         -e YSP_HSJ_TOKEN="${YSP_HSJ_TOKEN:-}" \
-        -e NODE_OPTIONS="--max-old-space-size=256 --optimize-for-size" \
+        -e NODE_OPTIONS="--max-old-space-size=256" \
         -v "$DATA_DIR:/app/data" \
         "$IMAGE_TAG" || return 1
     return 0

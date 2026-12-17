@@ -3970,18 +3970,50 @@ def start_companion_engine (script_dir :str ,port :int =8787 ):
         return 
     try :
         subp =__import__ ('subprocess')
+        # 清洗 NODE_OPTIONS：--optimize-for-size 等 V8 参数不允许出现在 NODE_OPTIONS 中，
+        # node 会直接报错退出（伴生引擎起不来），这里兜底过滤，避免上层环境变量把引擎干掉
+        child_env =os .environ .copy ()
+        _opts =child_env .get ('NODE_OPTIONS','').split ()
+        _blocked ={'--optimize-for-size'}
+        _clean =[o for o in _opts if o not in _blocked ]
+        if _clean :
+            child_env ['NODE_OPTIONS']=' '.join (_clean )
+        else :
+            child_env .pop ('NODE_OPTIONS',None )
+        _eng_dir =os .environ .get ('YSP_DATA_DIR','')or script_dir 
+        if not os .path .isdir (_eng_dir ):
+            _eng_dir =script_dir 
+        eng_log =os .path .join (_eng_dir ,'ysp-engine.log')
+        try :
+            _logf =open (eng_log ,'wb')
+        except OSError :
+            _logf =subp .DEVNULL 
         companion_proc =subp .Popen (
             [node_bin ,engine_file ,str (port )],
-            stdout =subp .DEVNULL ,
-            stderr =subp .DEVNULL 
+            stdout =_logf ,
+            stderr =subp .STDOUT ,
+            env =child_env ,
         )
+        if _logf is not subp .DEVNULL :
+            try :
+                _logf .close ()
+            except Exception :
+                pass 
         for _ in range (30 ):
             if is_port_listening (port ):
                 log (f'[引擎] Web WASM 伴生引擎 (Node.js) 自动启动成功: 端口 {port }')
                 return 
             time .sleep (0.1 )
         if companion_proc .poll ()is not None :
-            log ('[引擎] 警告: Web WASM 伴生引擎启动异常退出')
+            _reason =''
+            try :
+                with open (eng_log ,'rb')as f :
+                    _lines =f .read ().decode ('utf-8','replace').strip ().splitlines ()
+                if _lines :
+                    _reason =_lines [-1 ][:160 ]
+            except Exception :
+                pass 
+            log ('[引擎] 警告: Web WASM 伴生引擎启动异常退出'+(f' ({_reason})'if _reason else ''))
             companion_proc =None 
         else :
             log (f'[引擎] Web WASM 伴生引擎已在后台启动 (端口 {port })')
