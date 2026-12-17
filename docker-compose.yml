@@ -6,9 +6,7 @@ services:
       dockerfile: Dockerfile
     container_name: ysp-live
     restart: unless-stopped
-    # host 网络：OpenWrt / NAS 上免端口映射，/all.m3u 里的地址自动用设备真实 IP
     network_mode: host
-    # 与原版保持一致：指定公共 DNS，避免部分路由器/运营商 DNS 拖慢上游解析
     dns:
       - 223.5.5.5
       - 119.29.29.29
@@ -19,14 +17,9 @@ services:
       - TZ=Asia/Shanghai
       - PYTHONUNBUFFERED=1
       - YSP_DATA_DIR=/app/data
-      # 监听端口（host 网络下生效，默认 8767）
-      - YSP_PORT=${YSP_PORT:-8767}
-      # TS 分片内存缓存上限 MB：默认 200（与原版一致），低内存路由器可设 64
-      - YSP_CACHE_MB=${YSP_CACHE_MB:-200}
       # 华视界扩展线路（港澳台/海外/体育/电影等），填 token 后启用；留空则关闭
       - YSP_HSJ_TOKEN=${YSP_HSJ_TOKEN:-}
-      # 注意：NODE_OPTIONS 只能放 Node 允许的参数；--optimize-for-size 会让 node 直接退出，勿加
-      - NODE_OPTIONS=--max-old-space-size=256
+      - NODE_OPTIONS=--max-old-space-size=256 --optimize-for-size
     logging:
       driver: "json-file"
       options:

@@ -294,11 +294,6 @@ function httpGetBuffer(targetUrl, headers = {}) {
 }
 
 const playlistCache = new Map();
-// 上游 m3u8 只有 3 个分片（约 9 秒窗口），缓存 30 秒会让播放器拿不到新分片（播几秒就停）
-// 默认 1 秒刷新一次，可用 YSP_ENGINE_PLAYLIST_TTL_MS 覆盖
-const PLAYLIST_CACHE_MS = Math.max(0, Number(process.env.YSP_ENGINE_PLAYLIST_TTL_MS || 1000) || 0);
-
-const playlistInflight = new Map();
 
 async function resolveChannelLive(slug) {
   const canonical = ALIAS_MAP[slug] || slug;
@@ -307,27 +302,10 @@ async function resolveChannelLive(slug) {
 
   const cached = playlistCache.get(canonical);
   const now = Date.now();
-  if (cached && now - cached.time < PLAYLIST_CACHE_MS) {
+  if (cached && now - cached.time < 30000) {
     return cached.playlist;
   }
-  const pending = playlistInflight.get(canonical);
-  if (pending) return pending;
-  const task = resolveChannelLiveFresh(canonical, meta, now);
-  playlistInflight.set(canonical, task);
-  try {
-    return await task;
-  } catch (e) {
-    // DRM 加扰流不兜底，直接让网关换线路
-    if (e && e.drm) throw e;
-    // 上游偶发失败时，短时间内用上一份播放列表兜底，避免直接断流
-    if (cached && now - cached.time < 15000) return cached.playlist;
-    throw e;
-  } finally {
-    if (playlistInflight.get(canonical) === task) playlistInflight.delete(canonical);
-  }
-}
 
-async function resolveChannelLiveFresh(canonical, meta, now) {
   const guid = base36(now) + '_' + randStr(13);
   const cookie = ['guid=' + guid, 'versionName=99.99.99', 'versionCode=999999', 'vplatform=109', 'platformVersion=Chrome', 'deviceModel=148', 'newLogin=1', 'pc_version=1.1.16'].join('; ');
 
@@ -418,13 +396,6 @@ async function resolveChannelLiveFresh(canonical, meta, now) {
   if (!liveJson.data || !liveJson.data.playurl) {
     throw new Error('missing playurl');
   }
-  // encrypt != 0 表示上游返回的是 ChinaDRM 加扰流（除 CCTV-6 等少数频道外基本都是），
-  // 硬解出来只有灰屏/花屏，直接拒绝，交给网关走设备协议（50fps 清流）
-  if (Number(liveJson.data.encrypt || 0) !== 0) {
-    const drmErr = new Error('upstream stream is DRM-scrambled (encrypt=' + liveJson.data.encrypt + ')');
-    drmErr.drm = true;
-    throw drmErr;
-  }
 
   let playurl = liveJson.data.playurl;
   if (liveJson.data.extended_param) {
@@ -457,7 +428,7 @@ async function resolveChannelLiveFresh(canonical, meta, now) {
   }
 
   const finalPlaylist = outLines.join('\n') + '\n';
-  playlistCache.set(canonical, { playlist: finalPlaylist, time: Date.now() });
+  playlistCache.set(canonical, { playlist: finalPlaylist, time: now });
   return finalPlaylist;
 }
 

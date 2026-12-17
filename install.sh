@@ -1,13 +1,11 @@
 #!/bin/sh
-# ysp-live 一键安装与管理脚本（兼容 OpenWrt / 群晖 / 飞牛 / 通用 Linux）
+# ysp-live 一键安装与管理脚本
 
 CONTAINER_NAME="ysp-live"
 ROOT_DIR="/root/ysp-live"
 PROJECT_DIR="$ROOT_DIR/ysp-live-main"
 DATA_DIR="$PROJECT_DIR/data"
-PORT="${YSP_PORT:-8767}"
-CACHE_MB="${YSP_CACHE_MB:-128}"
-IMAGE_TAG="ysp-live:20261127-TMXK"
+PORT="8767"
 REPO_ZIP="https://codeload.github.com/tmxk2020/ysp-live/zip/refs/heads/main"
 
 say() { printf '%s\n' "$*"; }
@@ -30,19 +28,9 @@ show_links() {
     line
     say "ysp-live 服务地址"
     printf '  播放列表： http://%s:%s/all.m3u\n' "$ip_addr" "$PORT"
-    printf '  仅主线路： http://%s:%s/all.m3u?lines=main\n' "$ip_addr" "$PORT"
     printf '  健康检查： http://%s:%s/health\n' "$ip_addr" "$PORT"
     printf '  诊断页面： http://%s:%s/diag\n' "$ip_addr" "$PORT"
     line
-}
-
-detect_arch() {
-    case "$(uname -m 2>/dev/null)" in
-        x86_64|amd64) echo "amd64 (x86_64)" ;;
-        aarch64|arm64) echo "arm64 (aarch64)" ;;
-        armv7*|armv6*|arm) echo "armv7/armhf" ;;
-        *) echo "unknown ($(uname -m 2>/dev/null))" ;;
-    esac
 }
 
 docker_compose_cmd() {
@@ -51,7 +39,7 @@ docker_compose_cmd() {
     elif command -v docker-compose >/dev/null 2>&1; then
         COMPOSE="docker-compose"
     else
-        COMPOSE=""
+        say "错误：未找到 Docker Compose，请先安装 Docker Compose。"
         return 1
     fi
     return 0
@@ -71,42 +59,18 @@ fetch_source() {
         say "错误：系统需要安装 curl 或 wget。"
         return 1
     fi
-    command -v unzip >/dev/null 2>&1 || { say "错误：系统需要安装 unzip（OpenWrt 可 opkg install unzip）。"; return 1; }
+    command -v unzip >/dev/null 2>&1 || { say "错误：系统需要安装 unzip。"; return 1; }
     unzip -q "$ZIP_FILE" -d "$TMP_DIR" || return 1
     SOURCE_DIR="$TMP_DIR/ysp-live-main"
     [ -f "$SOURCE_DIR/Dockerfile" ] || { say "错误：下载的项目中缺少 Dockerfile。"; return 1; }
     [ -f "$SOURCE_DIR/docker-compose.yml" ] || { say "错误：下载的项目中缺少 docker-compose.yml。"; return 1; }
-    [ -d "$SOURCE_DIR/providers" ] || say "提示：下载包中未包含 providers 目录（备用线路将不可用）。"
-    return 0
-}
-
-# 没有 Docker Compose 时的纯 docker 部署路径（OpenWrt 精简系统常见）
-docker_run_deploy() {
-    say "未检测到 Docker Compose，改用 docker build + docker run 直接部署..."
-    docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
-    docker build -t "$IMAGE_TAG" "$PROJECT_DIR" || return 1
-    docker run -d --name "$CONTAINER_NAME" --restart unless-stopped \
-        --network host \
-        -e TZ=Asia/Shanghai \
-        -e PYTHONUNBUFFERED=1 \
-        -e YSP_DATA_DIR=/app/data \
-        -e YSP_PORT="$PORT" \
-        -e YSP_CACHE_MB="$CACHE_MB" \
-        -e YSP_HSJ_TOKEN="${YSP_HSJ_TOKEN:-}" \
-        -e NODE_OPTIONS="--max-old-space-size=256" \
-        -v "$DATA_DIR:/app/data" \
-        "$IMAGE_TAG" || return 1
+    [ -f "$SOURCE_DIR/install.sh" ] || say "提示：下载包中未包含 install.sh。"
     return 0
 }
 
 do_install() {
     command -v docker >/dev/null 2>&1 || { say "错误：未检测到 Docker，请先安装 Docker。"; return 1; }
-    say "检测到设备架构：$(detect_arch)"
-    if docker_compose_cmd; then
-        say "部署方式：Docker Compose"
-    else
-        say "部署方式：docker run（未安装 Compose，将自动使用直连方式）"
-    fi
+    docker_compose_cmd || return 1
     mkdir -p "$ROOT_DIR" || return 1
     fetch_source || { say "错误：项目下载或解压失败，原有安装未作任何更改。"; return 1; }
 
@@ -130,47 +94,31 @@ do_install() {
     mkdir -p "$PROJECT_DIR/data"
     cd "$PROJECT_DIR" || return 1
 
-    if [ -n "$COMPOSE" ]; then
-        say "[2/4] 正在构建新版镜像，当前服务暂时保持运行..."
-        $COMPOSE build
-        result=$?
-        if [ "$result" -ne 0 ]; then
-            say "错误：镜像构建失败，当前运行中的容器未停止。"
-            rm -rf "$PROJECT_DIR"
-            [ -d "$OLD_PROJECT" ] && mv "$OLD_PROJECT" "$PROJECT_DIR"
-            return 1
+    say "[2/4] 正在构建新版镜像，当前服务暂时保持运行..."
+    $COMPOSE build
+    result=$?
+    if [ "$result" -ne 0 ]; then
+        say "错误：镜像构建失败，当前运行中的容器未停止。"
+        rm -rf "$PROJECT_DIR"
+        [ -d "$OLD_PROJECT" ] && mv "$OLD_PROJECT" "$PROJECT_DIR"
+        return 1
+    fi
+    say "[3/4] 正在使用新版本重启服务..."
+    docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+    $COMPOSE up -d --remove-orphans
+    result=$?
+    if [ "$result" -ne 0 ]; then
+        say "错误：新版容器启动失败，正在恢复上一版本..."
+        FAILED_PROJECT="$ROOT_DIR/project-failed-$(date +%Y%m%d%H%M%S)"
+        mv "$PROJECT_DIR" "$FAILED_PROJECT" 2>/dev/null
+        [ -d "$OLD_PROJECT" ] && mv "$OLD_PROJECT" "$PROJECT_DIR"
+        if [ -d "$PROJECT_DIR" ]; then
+            cd "$PROJECT_DIR" && $COMPOSE up -d --build
         fi
-        say "[3/4] 正在使用新版本重启服务..."
-        docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
-        $COMPOSE up -d --remove-orphans
-        result=$?
-        if [ "$result" -ne 0 ]; then
-            say "错误：新版容器启动失败，正在恢复上一版本..."
-            FAILED_PROJECT="$ROOT_DIR/project-failed-$(date +%Y%m%d%H%M%S)"
-            mv "$PROJECT_DIR" "$FAILED_PROJECT" 2>/dev/null
-            [ -d "$OLD_PROJECT" ] && mv "$OLD_PROJECT" "$PROJECT_DIR"
-            if [ -d "$PROJECT_DIR" ]; then
-                cd "$PROJECT_DIR" && $COMPOSE up -d --build
-            fi
-            return 1
-        fi
-    else
-        say "[2/4] 正在构建镜像并启动容器..."
-        docker_run_deploy
-        result=$?
-        if [ "$result" -ne 0 ]; then
-            say "错误：docker 部署失败，正在恢复上一版本..."
-            FAILED_PROJECT="$ROOT_DIR/project-failed-$(date +%Y%m%d%H%M%S)"
-            mv "$PROJECT_DIR" "$FAILED_PROJECT" 2>/dev/null
-            if [ -d "$OLD_PROJECT" ]; then
-                mv "$OLD_PROJECT" "$PROJECT_DIR"
-                cd "$PROJECT_DIR" && docker_run_deploy
-            fi
-            return 1
-        fi
+        return 1
     fi
     say "[4/4] 正在等待服务启动..."
-    sleep 4
+    sleep 3
     if command -v curl >/dev/null 2>&1; then
         curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null 2>&1
         health=$?
@@ -223,10 +171,7 @@ do_purge() {
     read answer
     [ "$answer" = "DELETE" ] || { say "已取消操作。"; return 0; }
     docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
-    # 按 compose 里声明的镜像名删除，同时兼容历史版本 tag
-    docker image rm "$IMAGE_TAG" >/dev/null 2>&1 || true
     docker image rm "ysp-live:20261125-TMXK" >/dev/null 2>&1 || true
-    docker image rm "ysp-live:20261127-TMXK" >/dev/null 2>&1 || true
     cd / 2>/dev/null
     rm -rf "$ROOT_DIR"
     say "彻底卸载完成。"

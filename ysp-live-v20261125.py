@@ -3970,50 +3970,18 @@ def start_companion_engine (script_dir :str ,port :int =8787 ):
         return 
     try :
         subp =__import__ ('subprocess')
-        # 清洗 NODE_OPTIONS：--optimize-for-size 等 V8 参数不允许出现在 NODE_OPTIONS 中，
-        # node 会直接报错退出（伴生引擎起不来），这里兜底过滤，避免上层环境变量把引擎干掉
-        child_env =os .environ .copy ()
-        _opts =child_env .get ('NODE_OPTIONS','').split ()
-        _blocked ={'--optimize-for-size'}
-        _clean =[o for o in _opts if o not in _blocked ]
-        if _clean :
-            child_env ['NODE_OPTIONS']=' '.join (_clean )
-        else :
-            child_env .pop ('NODE_OPTIONS',None )
-        _eng_dir =os .environ .get ('YSP_DATA_DIR','')or script_dir 
-        if not os .path .isdir (_eng_dir ):
-            _eng_dir =script_dir 
-        eng_log =os .path .join (_eng_dir ,'ysp-engine.log')
-        try :
-            _logf =open (eng_log ,'wb')
-        except OSError :
-            _logf =subp .DEVNULL 
         companion_proc =subp .Popen (
             [node_bin ,engine_file ,str (port )],
-            stdout =_logf ,
-            stderr =subp .STDOUT ,
-            env =child_env ,
+            stdout =subp .DEVNULL ,
+            stderr =subp .DEVNULL 
         )
-        if _logf is not subp .DEVNULL :
-            try :
-                _logf .close ()
-            except Exception :
-                pass 
         for _ in range (30 ):
             if is_port_listening (port ):
                 log (f'[引擎] Web WASM 伴生引擎 (Node.js) 自动启动成功: 端口 {port }')
                 return 
             time .sleep (0.1 )
         if companion_proc .poll ()is not None :
-            _reason =''
-            try :
-                with open (eng_log ,'rb')as f :
-                    _lines =f .read ().decode ('utf-8','replace').strip ().splitlines ()
-                if _lines :
-                    _reason =_lines [-1 ][:160 ]
-            except Exception :
-                pass 
-            log ('[引擎] 警告: Web WASM 伴生引擎启动异常退出'+(f' ({_reason})'if _reason else ''))
+            log ('[引擎] 警告: Web WASM 伴生引擎启动异常退出')
             companion_proc =None 
         else :
             log (f'[引擎] Web WASM 伴生引擎已在后台启动 (端口 {port })')
@@ -4048,14 +4016,14 @@ def main ():
     if os.name == 'nt':
         os.system('') 
     ap =argparse .ArgumentParser (description =f'央视频全频道直播代理（ysp-live {__version__}）')
-    ap .add_argument ('port',nargs ='?',type =int ,default =int (os .environ .get ('YSP_PORT','8767')),help ='监听端口 (默认 8767, 可用 YSP_PORT 覆盖)')
-    ap .add_argument ('--bind',default =os .environ .get ('YSP_BIND','0.0.0.0'),help ='监听地址 (默认 0.0.0.0)')
+    ap .add_argument ('port',nargs ='?',type =int ,default =8767 ,help ='监听端口 (默认 8767)')
+    ap .add_argument ('--bind',default ='0.0.0.0',help ='监听地址 (默认 0.0.0.0)')
     ap .add_argument ('--data-dir',default =os .environ .get ('YSP_DATA_DIR',''),help ='数据持久化目录 (默认由 YSP_DATA_DIR 环境变量或脚本所在目录决定)')
-    ap .add_argument ('--cache-mb',type =int ,default =int (os .environ .get ('YSP_CACHE_MB','200')),help ='TS 分片内存缓存大小 (MB, 默认 200, 可用 YSP_CACHE_MB 覆盖; 低内存路由器建议 64)')
+    ap .add_argument ('--cache-mb',type =int ,default =200 ,help ='TS 分片内存缓存大小 (MB, 默认 200)')
     ap .add_argument ('--no-4k',action ='store_true',help ='不启动设备协议 (仅走 1080p JCE/bkliveinfo)')
     ap .add_argument ('--only-4k',action ='store_true',help ='仅 4K/8K 频道走设备协议 (默认全部 26 个高码率频道走设备协议)')
     ap .add_argument ('--links-per-device',type =int ,default =int (os .environ .get ('YSP_LINKS_PER_DEVICE','6')),help ='单设备高码率链接配额上限 (默认 6, 设为 0 关闭主动轮换)')
-    ap .add_argument ('--zap-debounce',type =float ,default =float (os .environ .get ('YSP_ZAP_DEBOUNCE','0')),help ='换台防抖秒数: 设为 0 (默认) 直接请求高码率 50fps; 设为 >0 则切台后先出 1080p, 停留超过该秒数才后台升码率 (上游 1080p 线路不可用时这段会灰屏)')
+    ap .add_argument ('--zap-debounce',type =float ,default =float (os .environ .get ('YSP_ZAP_DEBOUNCE','10.0')),help ='换台防抖秒数: 切台后先出 1080p, 停留超过该秒数才后台请求高码率 (默认 10.0, 设为 0 关闭)')
     ap .add_argument ('--engine-port',type =int ,default =8787 ,help ='Web WASM 引擎端口 (默认 8787)')
     ap .add_argument ('--timeout',type =float ,default =10.0 ,help ='设备协议 HTTP 超时秒数 (默认 10, 注册失败时更快回退 1080p)')
     ap .add_argument ('--no-engine',action ='store_true',help ='不启动 Web WASM 伴生引擎')

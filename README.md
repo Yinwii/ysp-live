@@ -37,11 +37,7 @@ ysp-live 是一款基于 Docker 运行的轻量级直播网关，提供统一 M3
 在终端（SSH）中运行以下命令，即可通过 Docker 一键安装或更新到 GitHub 最新版本：
 
 ```sh
-# 默认：仅央视频原有 64 路
 sh -c "$(wget -O- https://raw.githubusercontent.com/tmxk2020/ysp-live/main/install.sh)"
-
-# 加华视界扩展频道（需 token，港澳台/海外/体育/电影等 19 组）
-YSP_HSJ_TOKEN=你的token sh -c "$(wget -O- https://raw.githubusercontent.com/tmxk2020/ysp-live/main/install.sh)"
 ```
 
 ## 访问入口
@@ -49,48 +45,10 @@ YSP_HSJ_TOKEN=你的token sh -c "$(wget -O- https://raw.githubusercontent.com/tm
 | 功能 | 地址 |
 |---|---|
 | 全频道 M3U 订阅 | `http://设备IP:8767/all.m3u` |
-| 仅主线路订阅（隐藏华视界扩展分组） | `http://设备IP:8767/all.m3u?lines=main` |
-| 关闭华视界扩展（只保留原有 64 路） | `http://设备IP:8767/all.m3u?hsj=0` |
-| 只看某个分组（如 `?group=體育頻道`） | `http://设备IP:8767/all.m3u?group=體育頻道` |
-| 华视界单频道 | `http://设备IP:8767/hsj_<id>.m3u8` |
 | 健康检查 | `http://设备IP:8767/health` |
 | 运行诊断 | `http://设备IP:8767/diag` |
 
 将地址中的“设备IP”替换为运行 ysp-live 的设备局域网 IP。
-
-## 部署说明（OpenWrt / NAS）
-
-- 镜像为 `linux/amd64`、`linux/arm64`、`linux/arm/v7` 通用（基于 alpine，无 pip 依赖），路由器与 x86 NAS 都能直接构建。
-- 安装脚本会先探测 Docker Compose；**没有 Compose 的精简 OpenWrt 会自动改用 `docker build` + `docker run --network host` 部署**。
-- 常用环境变量：
-
-| 变量 | 默认 | 说明 |
-|---|---|---|
-| `YSP_PORT` | `8767` | 监听端口（host 网络下生效） |
-| `YSP_CACHE_MB` | `200` | TS 分片内存缓存上限 MB（与原版默认一致），低内存路由器可设 `64` |
-| `YSP_DATA_DIR` | `/app/data` | 持久化目录 |
-| `YSP_HSJ_TOKEN` | 空 | 华视界清单 token；留空即不启用扩展频道 |
-| `YSP_HSJ_GROUPS` | 空 | 只输出这些分组（逗号分隔，白名单） |
-| `YSP_HSJ_BLOCK` | 空 | 追加屏蔽关键词（逗号分隔） |
-| `YSP_HSJ_DEAD_TTL` | `1800` | 无信号频道从订阅隐藏的秒数 |
-
-- 数据默认落在 `./data`，升级/重装不会丢；容器带 `HEALTHCHECK`，`docker ps` 可直接看健康状态。
-
-### 华视界扩展线路（可选）
-
-华视界清单（`hsj_live.php?token=...`）包含港澳台、海外、体育、电影等 19 个分组约 944 路频道，属于**用户凭据**，不写进仓库，通过环境变量启用：
-
-```sh
-# docker run 方式追加 -e YSP_HSJ_TOKEN=<你的token>
-# compose 方式在 .env 里写 YSP_HSJ_TOKEN=<你的token>
-YSP_HSJ_TOKEN=xxxx docker compose up -d
-```
-
-- 启用后随 `/all.m3u` 输出，按分类分组；`?hsj=0` 关闭，`?lines=main` 全部隐藏。
-- 上游对**并发**敏感：同一时刻打太多会把 302 指向占位视频，网关已做 4 次重试 + 40 秒缓存，串行播放正常。
-- **成人/敏感频道屏蔽**：默认丢弃「測試頻道_0799」等测试分组，并按成人关键词（中英文）过滤频道名；可用 `YSP_HSJ_GROUPS=港澳頻道,台灣頻道` 只保留指定分组，或用 `YSP_HSJ_BLOCK=关键词` 追加屏蔽词。
-- **无信号频道**：点播时遇到占位视频（`jsy.mp4`）的频道会被自动标记并**从订阅隐藏 30 分钟**（`YSP_HSJ_DEAD_TTL` 可调），到期自动恢复重试；`/diag` 显示 `无信号隐藏 N 路`。
-- token 失效时 `/diag` 会显示 `华视界扩展线路` 的错误信息，其余线路不受影响。
 
 ## 更多内容请关注
 
@@ -104,6 +62,48 @@ YSP_HSJ_TOKEN=xxxx docker compose up -d
 <sub>感谢 Gary's Club 提供交流与支持：[Telegram 群组](https://t.me/+rgxyQeDLtjcxM2U1)</sub>
 
 </details>
+
+## 华视界扩展线路（可选）
+
+默认不启用，原有 64 路央视频/卫视逻辑保持不变；配置 `YSP_HSJ_TOKEN` 后，`/all.m3u` 末尾会额外追加华视界分组频道。
+
+### 启用方式
+
+```sh
+YSP_HSJ_TOKEN=你的token sh -c "$(wget -O- https://raw.githubusercontent.com/tmxk2020/ysp-live/main/install.sh)"
+```
+
+或在 `docker-compose.yml` 同目录新建 `.env`：
+
+```
+YSP_HSJ_TOKEN=你的token
+```
+
+### 订阅参数
+
+| 参数 | 说明 |
+|---|---|
+| `/all.m3u` | 原有 64 路 + 华视界分组（默认） |
+| `/all.m3u?hsj=0` | 只输出原有 64 路 |
+| `/all.m3u?lines=main` | 只输出原有 64 路 |
+| `/all.m3u?group=體育` | 只保留分组名包含该关键字的频道 |
+
+### 环境变量
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `YSP_HSJ_TOKEN` | 空 | 华视界清单 token，留空则关闭 |
+| `YSP_HSJ_URL` | 内置地址 | 清单地址（`?token=` 形式），填了则优先于 `YSP_HSJ_TOKEN` |
+| `YSP_HSJ_GROUPS` | 空 | 分组白名单，逗号分隔，例如 `港澳頻道,台灣頻道` |
+| `YSP_HSJ_BLOCK` | 空 | 追加屏蔽的频道关键词，逗号分隔 |
+| `YSP_HSJ_DEAD_TTL` | 1800 | 无信号频道隐藏秒数 |
+
+### 说明
+
+- 自动剔除与主线路重复的「中国/China」分组和「測試頻道_0799」分组（成人内容），并内置分组/频道关键词屏蔽。
+- 解析到占位公告视频（无信号）的频道会返回 502 并在 `/all.m3u` 中隐藏 30 分钟，到期自动重试。
+- 华视界线路为 302 跳转到上游明文 HLS，`/hsj_<id>.m3u8` 为对应播放地址。
+- 状态可在 `/health` 的 `huashijie` 字段和 `/diag` 中查看。
 
 ## 免责声明
 
