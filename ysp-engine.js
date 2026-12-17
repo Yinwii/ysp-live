@@ -317,6 +317,8 @@ async function resolveChannelLive(slug) {
   try {
     return await task;
   } catch (e) {
+    // DRM 加扰流不兜底，直接让网关换线路
+    if (e && e.drm) throw e;
     // 上游偶发失败时，短时间内用上一份播放列表兜底，避免直接断流
     if (cached && now - cached.time < 15000) return cached.playlist;
     throw e;
@@ -415,6 +417,13 @@ async function resolveChannelLiveFresh(canonical, meta, now) {
   const liveJson = JSON.parse(liveRes.data);
   if (!liveJson.data || !liveJson.data.playurl) {
     throw new Error('missing playurl');
+  }
+  // encrypt != 0 表示上游返回的是 ChinaDRM 加扰流（除 CCTV-6 等少数频道外基本都是），
+  // 硬解出来只有灰屏/花屏，直接拒绝，交给网关走设备协议（50fps 清流）
+  if (Number(liveJson.data.encrypt || 0) !== 0) {
+    const drmErr = new Error('upstream stream is DRM-scrambled (encrypt=' + liveJson.data.encrypt + ')');
+    drmErr.drm = true;
+    throw drmErr;
   }
 
   let playurl = liveJson.data.playurl;
