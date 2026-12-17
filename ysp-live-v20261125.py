@@ -35,10 +35,6 @@ import uuid
 from collections import deque 
 urllib .request .install_opener (urllib .request .build_opener (urllib .request .ProxyHandler ({}))) 
 try :
-    from providers import cctv_web as _cctv_web 
-except Exception :
-    _cctv_web =None 
-try :
     from providers import huashijie as _hsj 
 except Exception :
     _hsj =None 
@@ -2784,30 +2780,6 @@ TIMESHIFT_SUPPORTED ={
 "gzws","jxws","lnws","ahws","hebws","sdws","tjws","jlws",
 "saxws","nxws","nmgws","ynws","shanxiws","qhws","xizangws","xjws","gsws"
 }
-# 央视官网备用线路：本站 slug -> tv.cctv.com 频道 id。
-# 央视官网走 vdnx 接口 + 独立 CDN，输出标准明文 HLS，不依赖央视频鉴权，作为主线路全挂时的兜底。
-CCTVBACKUP_MAP ={
-'cctv1':'cctv1','cctv2':'cctv2','cctv3':'cctv3','cctv4':'cctv4',
-'cctv5':'cctv5','cctv5p':'cctv5plus','cctv6':'cctv6','cctv7':'cctv7',
-'cctv8':'cctv8','cctv9':'cctvjilu','cctv10':'cctv10','cctv11':'cctv11',
-'cctv12':'cctv12','cctv13':'cctv13','cctv14':'cctvchild','cctv15':'cctv15',
-'cctv16':'cctv16','cctv17':'cctv17',
-}
-def cctv_web_available ()->bool :
-    return _cctv_web is not None 
-def cctv_web_backup_lines (proto :str ,host :str )->list [str ]:
-    if not _cctv_web :
-        return []
-    out =[]
-    for slug ,cw_id in CCTVBACKUP_MAP .items ():
-        meta =global_channel_dir .get_meta (slug )
-        if not meta :
-            continue 
-        name =meta ['name']
-        logo =meta ['logo']
-        out .append (f'#EXTINF:-1 tvg-id="{slug }-bk" tvg-name="{name} 备用" tvg-logo="{logo }" group-title="央视备用",{name} 备用')
-        out .append (f'{proto }://{host }/{slug }-bk.m3u8')
-    return out 
 def huashijie_m3u_lines (proto :str ,host :str ,group_filter =None )->list [str ]:
     if not _hsj or not _hsj .enabled ():
         return []
@@ -3641,9 +3613,8 @@ class Handler (BaseHTTPRequestHandler ):
             },
             "channels":len (global_channel_dir .unique_channels ()),
             "ts_cache":cache_info ,
-            "backup_line":(_cctv_web .status ()if _cctv_web else {"provider":"cctv-web","enabled":False}),
             "huashijie":(_hsj .status ()if _hsj else {"provider":"huashijie","enabled":False}),
-            "routes":["/","/all.m3u","/diag","/health","/<channel>.m3u8","/<channel>-bk.m3u8","/proxy.ts"]
+            "routes":["/","/all.m3u","/diag","/health","/<channel>.m3u8","/hsj_<id>.m3u8","/proxy.ts"]
             }
             self ._send (200 ,json .dumps (health_data ,ensure_ascii =False ,indent =2 ),'application/json; charset=utf-8',head_only =head_only )
             return 
@@ -3677,8 +3648,6 @@ class Handler (BaseHTTPRequestHandler ):
                 lines .append (f'#EXTINF:-1{attrs },{name }')
                 lines .append (f'{proto }://{host }/{slug }.m3u8')
             if lines_mode not in ('main','0','no','off')and not only_4k :
-                if not target_group or target_group in '央视备用':
-                    lines .extend (cctv_web_backup_lines (proto ,host ))
                 if qs .get ('hsj',['1'])[0 ].lower ()not in ('0','false','no','off'):
                     lines .extend (huashijie_m3u_lines (proto ,host ,target_group ))
             self ._send (200 ,'\n'.join (lines )+'\n','application/vnd.apple.mpegurl',head_only =head_only )
@@ -3707,9 +3676,6 @@ class Handler (BaseHTTPRequestHandler ):
             j_stats =global_jce_gate .stats ()
             j_cached =sum (1 for c in CHANNEL_MAP .values ()if c .jce_m3u8_url and now <c .jce_url_hard_expire )
             info .append (f"JCE 1080p 通道: 协议=iOS-50001, 活跃窗口缓存={j_cached }路, 排队={j_stats ['waiting']}, 冷却剩余={j_stats ['cooldown_rem_ms']}ms")
-            if _cctv_web :
-                _bk_st =_cctv_web .status ()
-                info .append (f"央视官网备用线路: 覆盖 {len(CCTVBACKUP_MAP )} 路, 目录 {_bk_st ['catalog_channels']} 路, 已缓存播放地址 {_bk_st ['cached_play_urls']} 路, 标准明文 HLS, 错误={_bk_st ['last_error'] or '无'}")
             if _hsj :
                 _hsj_st =_hsj .status ()
                 info .append (f"华视界扩展线路: {'已启用' if _hsj_st ['enabled'] else '未配置 YSP_HSJ_TOKEN'}, 分组 {_hsj_st ['groups']} 个, 频道 {_hsj_st ['channels']} 路, 无信号隐藏 {_hsj_st ['dead_hidden']} 路, 已屏蔽分组 {_hsj_st ['filtered_groups']} 个/频道 {_hsj_st ['filtered_channels']} 路, 错误={_hsj_st ['last_error'] or '无'}")
@@ -3872,19 +3838,6 @@ class Handler (BaseHTTPRequestHandler ):
                 self ._send (502 ,f'华视界线路暂不可用: {e }\n',head_only =head_only )
                 return 
             self ._send (302 ,'' ,'text/plain; charset=utf-8',head_only =head_only ,extra_headers ={'Location':target_hsj ,'X-YSP-Source':'huashijie','Cache-Control':'no-store'})
-            return 
-        m_bk =re .match (r'^/([\w-]+)-bk\.m3u8$',path )
-        if m_bk :
-            canonical_bk =ALIAS_MAP .get (m_bk .group (1 ).lower (),m_bk .group (1 ).lower ())
-            if not _cctv_web or canonical_bk not in CCTVBACKUP_MAP :
-                self ._send (404 ,'未知备用线路\n',head_only =head_only )
-                return 
-            try :
-                target_bk =_cctv_web .resolve (CCTVBACKUP_MAP [canonical_bk ])
-            except Exception as e :
-                self ._send (502 ,f'央视官网备用线路暂不可用: {e }\n',head_only =head_only )
-                return 
-            self ._send (302 ,'' ,'text/plain; charset=utf-8',head_only =head_only ,extra_headers ={'Location':target_bk ,'X-YSP-Source':'cctv-web','Cache-Control':'no-store'})
             return 
         m =re .match (r'^/([\w-]+)\.m3u8$',path )
         if m :
@@ -4129,8 +4082,6 @@ def main ():
         resolver .start_refresh_worker ()
         threading .Thread (target =init_resolver ,daemon =True ,name ='engine-init').start ()
     srv =ThreadingHTTPServer ((args .bind ,args .port ),Handler )
-    if _cctv_web :
-        threading .Thread (target =_cctv_web .catalog ,daemon =True ,name ='cctv-web-catalog').start ()
     if _hsj and _hsj .enabled ():
         threading .Thread (target =_hsj .catalog ,daemon =True ,name ='hsj-catalog').start ()
     channels_count =len (global_channel_dir .unique_channels ())
@@ -4141,8 +4092,6 @@ def main ():
 
     log ('====================================================================')
     log (f'ysp-live {__version__} 启动成功: {channels_count } 个独立频道 (央视 {c_yangshi } 路, 卫视 {c_weishi } 路)')
-    if _cctv_web :
-        log (f'央视官网备用线路: 已启用 ({len(CCTVBACKUP_MAP )} 路, group=央视备用; /all.m3u?lines=main 可只保留主线路)')
     if _hsj :
         log ('华视界扩展线路: '+('已启用 (随 /all.m3u 输出, ?hsj=0 可关闭)' if _hsj .enabled () else '未配置 (设置 YSP_HSJ_TOKEN 后启用)'))
     log (f'全频道订阅:   http://localhost:{args .port }/all.m3u')

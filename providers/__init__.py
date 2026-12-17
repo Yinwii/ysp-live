@@ -2,12 +2,12 @@
 
 新增一条外部线路只需要在这里加一个模块并实现 resolve(channel_id) -> m3u8 地址。
 当前已接入：
-  cctv_web  央视官网 tv.cctv.com 标准 HLS 备用线路（无需 Referer/UA，播放器直接可播）
+  huashijie  华视界 token 清单（港澳台/海外/体育/电影等 19 个分组），标准明文 HLS
 """
-from . import cctv_web
+from . import huashijie
 
 REGISTRY = {
-    'cctv_web': cctv_web,
+    'huashijie': huashijie,
 }
 
-__all__ = ['REGISTRY', 'cctv_web']
+__all__ = ['REGISTRY', 'huashijie']

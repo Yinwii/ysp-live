@@ -63,6 +63,7 @@ _catalog_at = 0.0
 _catalog_failed_at = 0.0
 _play_cache = {}         # slug -> (url, fetched_at)
 _dead = {}               # slug -> 过期时间戳（无信号/占位，暂时从订阅隐藏）
+_refreshing = False      # 后台刷新目录中的标记
 _slug_index = {}         # slug -> (channel_name, group_name, url)
 _last_error = ''
 _loaded_source = ''
@@ -186,24 +187,15 @@ def _parse_list(text):
     return groups
 
 
-def catalog(force=False):
-    """返回分组后的频道目录；失败时回退上一次成功结果，并进入冷却。"""
-    global _catalog, _catalog_at, _catalog_failed_at, _last_error, _slug_index
-    url, _ = _config()
-    if not url:
-        return []
-    now = time.time()
-    with _lock:
-        if not force and _catalog and now - _catalog_at < CATALOG_TTL:
-            return _catalog
-        if not force and _catalog_failed_at and now - _catalog_failed_at < CATALOG_FAIL_COOLDOWN:
-            return _catalog
+def _refresh_now(url, now):
+    global _catalog, _catalog_at, _catalog_failed_at, _last_error, _slug_index, _refreshing
     try:
         groups = _parse_list(_fetch_list(url))
     except HsjError as exc:
         with _lock:
             _catalog_failed_at = now
             _last_error = str(exc)
+            _refreshing = False
         return _catalog
     index = {}
     for group in groups:
@@ -215,7 +207,39 @@ def catalog(force=False):
         _catalog_failed_at = 0.0
         _last_error = ''
         _slug_index = index
+        _refreshing = False
     return _catalog
+
+
+def catalog(force=False):
+    """返回分组后的频道目录。
+
+    - 有缓存且未过期：直接返回；
+    - 有缓存但已过期：立即返回旧目录，同时后台线程刷新（请求路径永不阻塞）；
+    - 无缓存（首次/启动预热）：同步拉取一次，失败返回空列表。
+    """
+    global _refreshing
+    url, _ = _config()
+    if not url:
+        return []
+    now = time.time()
+    with _lock:
+        cached = _catalog
+        fresh = bool(cached) and (now - _catalog_at < CATALOG_TTL)
+        cooling = bool(_catalog_failed_at) and (now - _catalog_failed_at < CATALOG_FAIL_COOLDOWN)
+        need_refresh = force or not fresh
+    if cached and not force:
+        if need_refresh and not cooling:
+            with _lock:
+                if not _refreshing:
+                    _refreshing = True
+                    threading.Thread(target=_refresh_now, args=(url, now), daemon=True, name='hsj-refresh').start()
+        return cached
+    with _lock:
+        if _refreshing and not force:
+            return _catalog
+        _refreshing = True
+    return _refresh_now(url, now)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

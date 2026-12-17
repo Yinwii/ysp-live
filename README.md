@@ -11,7 +11,6 @@ ysp-live 是一款基于 Docker 运行的轻量级直播网关，提供统一 M3
 ### 流畅播放体验
 - **快速换台**：优化频道请求与切换流程，减少等待时间。
 - **多线路切换**：支持 JCE 与 BK 双线路，线路异常时可自动切换，提升频道可用性。
-- **央视官网备用线路**：订阅内自带 `央视备用` 分组，走 tv.cctv.com 独立 CDN，输出标准明文 HLS（最高 720p，无需 Referer/UA），主线路全部不可用时仍可直接播放。
 - **高码率播放**：支持高码率线路，在快速启动与清晰画质之间取得平衡。
 - **央视与卫视**：覆盖央视、各大卫视等多个直播频道。
 
@@ -38,10 +37,10 @@ ysp-live 是一款基于 Docker 运行的轻量级直播网关，提供统一 M3
 在终端（SSH）中运行以下命令，即可通过 Docker 一键安装或更新到 GitHub 最新版本：
 
 ```sh
-# 基础版：只加央视官网备用（64 主线 + 18 央视备用）
+# 默认：仅央视频原有 64 路
 sh -c "$(wget -O- https://raw.githubusercontent.com/tmxk2020/ysp-live/main/install.sh)"
 
-# 完整版：再加华视界扩展频道（需 token）
+# 加华视界扩展频道（需 token，港澳台/海外/体育/电影等 19 组）
 YSP_HSJ_TOKEN=你的token sh -c "$(wget -O- https://raw.githubusercontent.com/tmxk2020/ysp-live/main/install.sh)"
 ```
 
@@ -50,10 +49,9 @@ YSP_HSJ_TOKEN=你的token sh -c "$(wget -O- https://raw.githubusercontent.com/tm
 | 功能 | 地址 |
 |---|---|
 | 全频道 M3U 订阅 | `http://设备IP:8767/all.m3u` |
-| 仅主线路订阅（隐藏备用与扩展分组） | `http://设备IP:8767/all.m3u?lines=main` |
-| 关闭华视界扩展（只保留主线路 + 央视备用） | `http://设备IP:8767/all.m3u?hsj=0` |
+| 仅主线路订阅（隐藏华视界扩展分组） | `http://设备IP:8767/all.m3u?lines=main` |
+| 关闭华视界扩展（只保留原有 64 路） | `http://设备IP:8767/all.m3u?hsj=0` |
 | 只看某个分组（如 `?group=體育頻道`） | `http://设备IP:8767/all.m3u?group=體育頻道` |
-| 单频道央视备用线路 | `http://设备IP:8767/cctv1-bk.m3u8` |
 | 华视界单频道 | `http://设备IP:8767/hsj_<id>.m3u8` |
 | 健康检查 | `http://设备IP:8767/health` |
 | 运行诊断 | `http://设备IP:8767/diag` |
@@ -69,7 +67,7 @@ YSP_HSJ_TOKEN=你的token sh -c "$(wget -O- https://raw.githubusercontent.com/tm
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `YSP_PORT` | `8767` | 监听端口（host 网络下生效） |
-| `YSP_CACHE_MB` | compose 内 `128` | TS 分片内存缓存上限 MB，低内存路由器建议 `64` |
+| `YSP_CACHE_MB` | `200` | TS 分片内存缓存上限 MB（与原版默认一致），低内存路由器可设 `64` |
 | `YSP_DATA_DIR` | `/app/data` | 持久化目录 |
 | `YSP_HSJ_TOKEN` | 空 | 华视界清单 token；留空即不启用扩展频道 |
 | `YSP_HSJ_GROUPS` | 空 | 只输出这些分组（逗号分隔，白名单） |
