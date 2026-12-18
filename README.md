@@ -67,6 +67,15 @@ sh -c "$(wget -O- https://raw.githubusercontent.com/tmxk2020/ysp-live/main/insta
 
 默认不启用，原有 64 路央视频/卫视逻辑保持不变；配置 `YSP_HSJ_TOKEN` 后，`/all.m3u` 末尾会额外追加华视界分组频道。
 
+### 获取 token
+
+华视界 token 可通过以下任一方式获取：
+
+1. **Telegram 机器人**：点击 [@DAHENGTMXK_BOT](https://t.me/DAHENGTMXK_BOT)，发送 `token` 即可获取。
+2. **B站抽奖**：前往 [https://www.bilibili.com/toy/tmxktree/index.html](https://www.bilibili.com/toy/tmxktree/index.html) 抽奖获取。
+
+> 拿到 token 后填入下方 `YSP_HSJ_TOKEN` 即可启用，token 属于个人凭据，请勿提交到仓库或公开分享。
+
 ### 启用方式
 
 ```sh
